@@ -1,0 +1,21 @@
+{
+  "$comment": "Read-first MCP client configuration for Claude Desktop, Claude Code, or Cursor connecting to a self-hosted Probo instance (ADR-001). Authentication uses OAuth 2.0 auto-discovered via /.well-known/oauth-protected-resource on the Probo host — do not embed static credentials.",
+  "mcpServers": {
+    "probo": {
+      "type": "http",
+      "url": "http://localhost:8080/api/mcp/v1",
+      "governance": {
+        "mode": "read-first",
+        "humanApprovalRequiredForWrites": true,
+        "recommendedReadTools": [
+          "list_controls",
+          "get_control",
+          "list_risks",
+          "list_vendors",
+          "list_documents",
+          "list_evidence"
+        ]
+      }
+    }
+  }
+}

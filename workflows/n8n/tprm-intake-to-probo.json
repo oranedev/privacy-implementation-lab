@@ -1,0 +1,163 @@
+{
+  "name": "TPRM Vendor Intake to Probo (Canadian Privacy Triage)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tprm-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000001",
+      "name": "TPRM Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "tprm-intake-probo-v1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json.body || $input.first().json;\nconst vendorName = input.vendorName || 'Unnamed Subprocessor';\nconst category = input.category || 'SaaS Processor';\nconst jurisdiction = input.jurisdiction || 'CA';\nconst dataCategories = Array.isArray(input.dataCategories) ? input.dataCategories : ['user.contact.email'];\nconst handlesQuebecResidents = Boolean(input.handlesQuebecResidents);\nconst handlesPhi = Boolean(input.handlesPhi);\n\nconst triggers = [];\nif (handlesQuebecResidents) triggers.push('Quebec Law 25 EFVP / Cross-Border TIA');\nif (handlesPhi) triggers.push('Ontario PHIPA Custodian Safeguard Review');\nif (jurisdiction !== 'CA') triggers.push('PIPEDA Cross-Border Transfer Assessment');\n\nconst riskTier = handlesPhi ? 'HIGH' : (handlesQuebecResidents || jurisdiction !== 'CA' ? 'MEDIUM' : 'LOW');\n\nreturn [{\n  json: {\n    vendorName,\n    category,\n    jurisdiction,\n    dataCategories: dataCategories.join(', '),\n    riskTier,\n    reviewSummary: triggers.length > 0 ? triggers.join('; ') : 'Standard PIPEDA TPRM Review',\n    dpaUrl: input.dpaUrl || '',\n    submittedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "a1b2c3d4-1002-4000-8000-000000000002",
+      "name": "Classify Canadian Privacy Risk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "vendor",
+        "operation": "create",
+        "name": "={{ $json.vendorName }}",
+        "category": "={{ $json.category }}",
+        "description": "={{ 'Jurisdiction: ' + $json.jurisdiction + ' | Data Categories: ' + $json.dataCategories + ' | Risk Tier: ' + $json.riskTier + ' | Triggers: ' + $json.reviewSummary }}"
+      },
+      "id": "a1b2c3d4-1003-4000-8000-000000000003",
+      "name": "Probo: Create TPRM Vendor",
+      "type": "@probo/n8n-nodes-probo.probo",
+      "typeVersion": 1,
+      "position": [
+        740,
+        300
+      ],
+      "credentials": {
+        "proboApi": {
+          "id": "PROBO_CREDENTIAL_ID_PLACEHOLDER",
+          "name": "Local Probo GraphQL API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "task",
+        "operation": "create",
+        "name": "={{ 'DPIA & TPRM Legal Gate Review: ' + $('Classify Canadian Privacy Risk').item.json.vendorName }}",
+        "description": "={{ 'Automated intake task. Risk Tier: ' + $('Classify Canadian Privacy Risk').item.json.riskTier + '. Required assessments: ' + $('Classify Canadian Privacy Risk').item.json.reviewSummary + '. Verify consent-gate compliance before production activation.' }}"
+      },
+      "id": "a1b2c3d4-1004-4000-8000-000000000004",
+      "name": "Probo: Open DPIA Review Task",
+      "type": "@probo/n8n-nodes-probo.probo",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        300
+      ],
+      "credentials": {
+        "proboApi": {
+          "id": "PROBO_CREDENTIAL_ID_PLACEHOLDER",
+          "name": "Local Probo GraphQL API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"queued_in_probo\", \"vendor\": $('Classify Canadian Privacy Risk').item.json.vendorName, \"riskTier\": $('Classify Canadian Privacy Risk').item.json.riskTier, \"assessments\": $('Classify Canadian Privacy Risk').item.json.reviewSummary } }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "id": "a1b2c3d4-1005-4000-8000-000000000005",
+      "name": "Return Intake Confirmation",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1240,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "TPRM Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "Classify Canadian Privacy Risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Canadian Privacy Risk": {
+      "main": [
+        [
+          {
+            "node": "Probo: Create TPRM Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probo: Create TPRM Vendor": {
+      "main": [
+        [
+          {
+            "node": "Probo: Open DPIA Review Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probo: Open DPIA Review Task": {
+      "main": [
+        [
+          {
+            "node": "Return Intake Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "privacy-implementation-lab-local"
+  },
+  "tags": [
+    {
+      "name": "privacy-engineering"
+    },
+    {
+      "name": "tprm"
+    },
+    {
+      "name": "probo"
+    }
+  ]
+}

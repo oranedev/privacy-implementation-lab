@@ -1,0 +1,67 @@
+# Self-Hosted Probo Privacy & GRC Control Plane (ADR-001)
+# All container image tags are pinned explicitly (no :latest).
+#
+# Usage:
+#   cd probo && docker compose up -d
+#   Open http://localhost:8080
+
+networks:
+  probo_privacy_net:
+    name: probo_privacy_net
+    driver: bridge
+
+volumes:
+  probo_pg_data:
+  probo_s3_data:
+  probo_app_data:
+
+services:
+  probo-postgres:
+    image: postgres:16.6-alpine
+    container_name: privacy_lab_probo_postgres
+    environment:
+      POSTGRES_DB: ${PROBO_DB_NAME:-probo}
+      POSTGRES_USER: ${PROBO_DB_USER:-probo}
+      POSTGRES_PASSWORD: ${PROBO_DB_PASSWORD:-changeme_local_only_probo_pg}
+    volumes:
+      - probo_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PROBO_DB_USER:-probo} -d ${PROBO_DB_NAME:-probo}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - probo_privacy_net
+
+  probo-storage:
+    image: chrislusf/seaweedfs:3.79
+    container_name: privacy_lab_probo_storage
+    command: ["server", "-s3", "-s3.port=8333", "-dir=/data"]
+    volumes:
+      - probo_s3_data:/data
+    networks:
+      - probo_privacy_net
+
+  probo:
+    image: ghcr.io/getprobo/probo:v0.19.0
+    container_name: privacy_lab_probo
+    depends_on:
+      probo-postgres:
+        condition: service_healthy
+      probo-storage:
+        condition: service_started
+    environment:
+      PROBO_BASE_URL: "http://localhost:${PROBO_PORT:-8080}"
+      PROBO_PG_ADDR: "probo-postgres:5432"
+      PROBO_PG_DATABASE: ${PROBO_DB_NAME:-probo}
+      PROBO_PG_USERNAME: ${PROBO_DB_USER:-probo}
+      PROBO_PG_PASSWORD: ${PROBO_DB_PASSWORD:-changeme_local_only_probo_pg}
+      PROBO_S3_ENDPOINT: "http://probo-storage:8333"
+      PROBO_S3_BUCKET: ${PROBO_S3_BUCKET:-probo-evidence}
+      PROBO_ENCRYPTION_KEY: ${PROBO_ENCRYPTION_KEY:-changeme_local_only_probo_32byte_key}
+    ports:
+      - "${PROBO_PORT:-8080}:8080"
+    volumes:
+      - probo_app_data:/data
+    networks:
+      - probo_privacy_net

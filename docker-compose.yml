@@ -81,7 +81,7 @@ services:
     ports:
       - "${FIDES_PORT}:8080"
     volumes:
-      - ./fides:/fides/config:ro
+      - ./_archive/fides-v1:/fides/config:ro
     networks:
       - privacy_lab_net
 
