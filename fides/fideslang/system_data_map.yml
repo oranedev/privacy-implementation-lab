@@ -1,0 +1,95 @@
+# System Data Map (fideslang Inventory)
+# Declares all primary and downstream data stores participating in
+# automated consent enforcement and DSAR access/erasure workflows.
+# Aligned with PIPEDA, Ontario PHIPA, Quebec Law 25, CASL, and NIST Privacy Objectives.
+
+system:
+  - fides_key: postgres_primary_store
+    name: PostgreSQL Primary Customer & Privacy Store
+    description: >-
+      Relational database storing synthetic customer profiles, consent audit records,
+      and Ethyca Fides operational state.
+    system_type: Database
+    tags:
+      - core
+      - dsar-authoritative
+      - pipeda-scope
+    privacy_declarations:
+      - name: Account & Consent Administration
+        data_categories:
+          - user.contact.email
+          - user.name
+          - user.unique_id
+          - user.authorization
+        data_use: essential.service
+        data_subjects:
+          - customer
+        retention_period: "365 days post-account closure (or immediate erasure upon verified DSAR)"
+        erasure_policy: hard_delete_with_audit_hash
+
+  - fides_key: mongo_document_store
+    name: MongoDB Event & Profile Document Store
+    description: >-
+      Document database backing Fides sample datasets and unstructured
+      application telemetry subject to consent-gated collection.
+    system_type: Database
+    tags:
+      - core
+      - document-store
+    privacy_declarations:
+      - name: Consent-Gated Application Telemetry
+        data_categories:
+          - user.contact.email
+          - user.behavior
+          - user.device.cookie_id
+        data_use: analytics.reporting
+        data_subjects:
+          - customer
+          - visitor
+        retention_period: "90 days rolling window"
+        erasure_policy: hard_delete_by_identity
+
+  - fides_key: mautic_marketing_automation
+    name: Mautic Marketing Automation
+    description: >-
+      Downstream marketing automation platform receiving contact profiles
+      and web tracking telemetry strictly after explicit opt-in consent.
+    system_type: SaaS
+    tags:
+      - downstream
+      - casl-scope
+      - law25-explicit-opt-in
+    privacy_declarations:
+      - name: Marketing Outreach & Attribution
+        data_categories:
+          - user.contact.email
+          - user.name
+          - user.behavior
+        data_use: marketing.advertising
+        data_subjects:
+          - customer
+          - prospect
+        retention_period: "180 days from last opt-in interaction or immediate deletion on revocation"
+        erasure_policy: api_delete_via_mautic_connector
+
+  - fides_key: chatwoot_customer_support
+    name: Chatwoot Customer Support Platform
+    description: >-
+      Downstream live-chat and support ticketing platform gated behind
+      explicit user consent and integrated into automated DSAR erasure.
+    system_type: SaaS
+    tags:
+      - downstream
+      - support-channel
+      - phipa-adjacent
+    privacy_declarations:
+      - name: Customer Support & Live Messaging
+        data_categories:
+          - user.contact.email
+          - user.name
+          - user.unique_id
+        data_use: functional.service.support
+        data_subjects:
+          - customer
+        retention_period: "365 days unless earlier erasure is requested"
+        erasure_policy: api_delete_or_mask_via_chatwoot_connector

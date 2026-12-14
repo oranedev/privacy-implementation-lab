@@ -1,0 +1,12 @@
+{
+  "name": "privacy-lab-pre-consent-gate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Deterministic Playwright pre-consent and GPC enforcement verification suite.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1"
+  }
+}

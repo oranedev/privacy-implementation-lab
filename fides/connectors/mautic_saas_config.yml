@@ -1,0 +1,98 @@
+# Ethyca Fides Custom SaaS Connector: Mautic REST API
+# Targets Mautic /api/contacts for automated DSAR access and erasure execution.
+# Data categories follow the IAB Tech Lab / fideslang taxonomy.
+
+saas_config:
+  fides_key: mautic_connector
+  name: Mautic Marketing Automation
+  type: custom
+  description: >-
+    Custom Fides SaaS connector for Mautic marketing contact lookup,
+    DSAR access export, and erasure/anonymization via /api/contacts.
+  version: 1.0.0
+
+  connector_params:
+    - name: domain
+      label: Mautic Hostname
+      description: Local or internal Mautic hostname and port (e.g., mautic:80).
+      default_value: mautic:80
+    - name: username
+      label: Mautic API Username
+      description: Basic auth username enabled for Mautic REST API.
+    - name: password
+      label: Mautic API Password
+      description: Basic auth password for Mautic REST API.
+      sensitive: true
+
+  client_config:
+    protocol: http
+    host: <domain>
+    authentication:
+      strategy: basic
+      configuration:
+        username: <username>
+        password: <password>
+
+  test_request:
+    method: GET
+    path: /api/contacts
+    query_params:
+      - name: limit
+        value: "1"
+
+  endpoints:
+    - name: contacts
+      requests:
+        read:
+          method: GET
+          path: /api/contacts
+          query_params:
+            - name: search
+              value: "email:<email>"
+          param_values:
+            - name: email
+              identity: email
+          data_path: contacts
+          postprocessors:
+            - strategy: unwrap
+              configuration:
+                data_path: fields.all
+        delete:
+          method: DELETE
+          path: /api/contacts/<contact_id>/delete
+          param_values:
+            - name: contact_id
+              references:
+                - dataset: mautic_connector
+                  field: contacts.id
+                  direction: from
+
+dataset:
+  - fides_key: mautic_connector
+    name: Mautic Contact Dataset
+    description: Marketing automation contact records managed by Mautic.
+    collections:
+      - name: contacts
+        fields:
+          - name: id
+            data_categories:
+              - user.unique_id
+            fides_meta:
+              primary_key: true
+          - name: email
+            data_categories:
+              - user.contact.email
+            fides_meta:
+              identity: email
+          - name: firstname
+            data_categories:
+              - user.name
+          - name: lastname
+            data_categories:
+              - user.name
+          - name: points
+            data_categories:
+              - user.behavior
+          - name: date_added
+            data_categories:
+              - system.operations

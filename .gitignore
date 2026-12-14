@@ -1,0 +1,29 @@
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# Node.js dependencies
+node_modules/
+npm-debug.log*
+
+# Playwright test artifacts & reports
+tests/playwright/playwright-report/
+tests/playwright/test-results/
+tests/playwright/blob-report/
+tests/playwright/report.json
+
+# Fides runtime uploads & local state
+fides_uploads/
+.fides/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp

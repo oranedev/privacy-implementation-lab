@@ -1,0 +1,77 @@
+name: Pre-Consent & GPC Verification Gate
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  pre-consent-gate:
+    name: Playwright Pre-Consent Zero-Leak Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: tests/playwright/package.json
+
+      - name: Start consent-gated storefront server
+        run: |
+          node storefront/server.js > storefront.log 2>&1 &
+          echo "STOREFRONT_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Wait for storefront readiness
+        run: |
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://localhost:3000/landing > /dev/null; then
+              echo "Storefront ready at http://localhost:3000/landing"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Storefront failed to start within 30s"
+          cat storefront.log
+          exit 1
+
+      - name: Install Playwright dependencies and Chromium
+        working-directory: tests/playwright
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright pre-consent gate suite
+        working-directory: tests/playwright
+        env:
+          BASE_URL: http://localhost:3000/landing
+        run: npx playwright test
+
+      - name: Upload Playwright verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-consent-gate-report
+          path: |
+            tests/playwright/report.json
+            tests/playwright/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop storefront server
+        if: always()
+        run: |
+          if [ -n "${STOREFRONT_PID:-}" ]; then
+            kill "$STOREFRONT_PID" || true
+          fi

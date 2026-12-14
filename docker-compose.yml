@@ -1,0 +1,193 @@
+# Local-First Privacy Engineering & Automated Consent/DSAR Enforcement Lab
+# All container image tags are pinned explicitly for deterministic builds.
+# Note: ethyca/fides upstream was archived read-only in August 2026; do not use :latest.
+#
+# Usage:
+#   Core stack (Fides + Postgres + Mongo + Storefront):
+#     docker compose --profile core up -d
+#   Full stack (adds Mautic + Chatwoot downstream targets):
+#     docker compose --profile core --profile downstream up -d
+
+networks:
+  privacy_lab_net:
+    name: privacy_lab_net
+    driver: bridge
+
+volumes:
+  postgres_data:
+  mongo_data:
+  mautic_db_data:
+  mautic_app_data:
+  chatwoot_redis_data:
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: privacy_lab_postgres
+    profiles: ["core", "downstream"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - privacy_lab_net
+
+  mongo:
+    image: mongo:6.0.19
+    container_name: privacy_lab_mongo
+    profiles: ["core"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+    ports:
+      - "${MONGO_PORT}:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - privacy_lab_net
+
+  fides:
+    image: ethyca/fides:2.49.0
+    container_name: privacy_lab_fides
+    profiles: ["core"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    environment:
+      FIDES__DATABASE__SERVER: postgres
+      FIDES__DATABASE__PORT: "5432"
+      FIDES__DATABASE__USER: ${POSTGRES_USER}
+      FIDES__DATABASE__PASSWORD: ${POSTGRES_PASSWORD}
+      FIDES__DATABASE__DB: ${POSTGRES_DB}
+      FIDES__SECURITY__APP_ENCRYPTION_KEY: ${FIDES__SECURITY__APP_ENCRYPTION_KEY}
+      FIDES__SECURITY__OAUTH_ROOT_CLIENT_SECRET: ${FIDES__SECURITY__OAUTH_ROOT_CLIENT_SECRET}
+      FIDES__EXECUTION__PRIVACY_CENTER_URL: "http://localhost:${FIDES_PRIVACY_CENTER_PORT}"
+    ports:
+      - "${FIDES_PORT}:8080"
+    volumes:
+      - ./fides:/fides/config:ro
+    networks:
+      - privacy_lab_net
+
+  fides-privacy-center:
+    image: ethyca/fides-privacy-center:2.49.0
+    container_name: privacy_lab_fides_privacy_center
+    profiles: ["core"]
+    depends_on:
+      - fides
+    environment:
+      FIDES_PRIVACY_CENTER__FIDES_API_URL: "http://localhost:${FIDES_PORT}/api/v1"
+      FIDES_PRIVACY_CENTER__SERVER_SIDE_FIDES_API_URL: "http://fides:8080/api/v1"
+    ports:
+      - "${FIDES_PRIVACY_CENTER_PORT}:3000"
+    networks:
+      - privacy_lab_net
+
+  storefront:
+    image: node:20.18.0-alpine
+    container_name: privacy_lab_storefront
+    profiles: ["core"]
+    working_dir: /app
+    command: ["node", "server.js"]
+    environment:
+      PORT: ${STOREFRONT_PORT}
+      STOREFRONT_PORT: ${STOREFRONT_PORT}
+    ports:
+      - "${STOREFRONT_PORT}:${STOREFRONT_PORT}"
+    volumes:
+      - ./storefront:/app:ro
+    networks:
+      - privacy_lab_net
+
+  mautic-db:
+    image: mariadb:10.11.9
+    container_name: privacy_lab_mautic_db
+    profiles: ["downstream"]
+    environment:
+      MYSQL_DATABASE: ${MAUTIC_DB_NAME}
+      MYSQL_USER: ${MAUTIC_DB_USER}
+      MYSQL_PASSWORD: ${MAUTIC_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MAUTIC_DB_ROOT_PASSWORD}
+    volumes:
+      - mautic_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - privacy_lab_net
+
+  mautic:
+    image: mautic/mautic:5.1.1-apache
+    container_name: privacy_lab_mautic
+    profiles: ["downstream"]
+    depends_on:
+      mautic-db:
+        condition: service_healthy
+    environment:
+      MAUTIC_DB_HOST: mautic-db
+      MAUTIC_DB_PORT: "3306"
+      MAUTIC_DB_NAME: ${MAUTIC_DB_NAME}
+      MAUTIC_DB_USER: ${MAUTIC_DB_USER}
+      MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASSWORD}
+    ports:
+      - "${MAUTIC_PORT}:80"
+    volumes:
+      - mautic_app_data:/var/www/html
+    networks:
+      - privacy_lab_net
+
+  chatwoot-redis:
+    image: redis:7.2.6-alpine
+    container_name: privacy_lab_chatwoot_redis
+    profiles: ["downstream"]
+    volumes:
+      - chatwoot_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - privacy_lab_net
+
+  chatwoot:
+    image: chatwoot/chatwoot:v3.14.0
+    container_name: privacy_lab_chatwoot
+    profiles: ["downstream"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      chatwoot-redis:
+        condition: service_healthy
+    environment:
+      RAILS_ENV: production
+      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE}
+      FRONTEND_URL: "http://localhost:${CHATWOOT_PORT}"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DATABASE: ${POSTGRES_DB}
+      POSTGRES_USERNAME: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_URL: "redis://chatwoot-redis:6379"
+    ports:
+      - "${CHATWOOT_PORT}:3000"
+    networks:
+      - privacy_lab_net

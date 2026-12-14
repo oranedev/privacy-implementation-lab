@@ -1,0 +1,107 @@
+# Ethyca Fides Custom SaaS Connector: Chatwoot REST API
+# Targets Chatwoot /api/v1/accounts/<account_id>/contacts for DSAR lookup and erasure.
+# Data categories follow the IAB Tech Lab / fideslang taxonomy.
+
+saas_config:
+  fides_key: chatwoot_connector
+  name: Chatwoot Customer Support
+  type: custom
+  description: >-
+    Custom Fides SaaS connector for Chatwoot contact discovery by email,
+    DSAR export, and contact deletion/anonymization.
+  version: 1.0.0
+
+  connector_params:
+    - name: domain
+      label: Chatwoot Hostname
+      description: Local or internal Chatwoot hostname and port (e.g., chatwoot:3000).
+      default_value: chatwoot:3000
+    - name: account_id
+      label: Chatwoot Account ID
+      description: Numeric Chatwoot account identifier.
+      default_value: "1"
+    - name: api_access_token
+      label: Chatwoot API Access Token
+      description: Personal or platform API token supplied via api_access_token header.
+      sensitive: true
+
+  client_config:
+    protocol: http
+    host: <domain>
+    authentication:
+      strategy: api_key
+      configuration:
+        headers:
+          - name: api_access_token
+            value: <api_access_token>
+
+  test_request:
+    method: GET
+    path: /api/v1/accounts/<account_id>/contacts
+    query_params:
+      - name: page
+        value: "1"
+
+  endpoints:
+    - name: contacts
+      requests:
+        read:
+          method: GET
+          path: /api/v1/accounts/<account_id>/contacts/search
+          query_params:
+            - name: q
+              value: <email>
+          param_values:
+            - name: email
+              identity: email
+          data_path: payload
+        update:
+          method: PUT
+          path: /api/v1/accounts/<account_id>/contacts/<contact_id>
+          param_values:
+            - name: contact_id
+              references:
+                - dataset: chatwoot_connector
+                  field: contacts.id
+                  direction: from
+          body: |
+            {
+              "name": "<masked_name>",
+              "email": "<masked_email>"
+            }
+        delete:
+          method: DELETE
+          path: /api/v1/accounts/<account_id>/contacts/<contact_id>
+          param_values:
+            - name: contact_id
+              references:
+                - dataset: chatwoot_connector
+                  field: contacts.id
+                  direction: from
+
+dataset:
+  - fides_key: chatwoot_connector
+    name: Chatwoot Support Contacts Dataset
+    description: Support inbox contact profiles and conversation metadata in Chatwoot.
+    collections:
+      - name: contacts
+        fields:
+          - name: id
+            data_categories:
+              - user.unique_id
+            fides_meta:
+              primary_key: true
+          - name: email
+            data_categories:
+              - user.contact.email
+            fides_meta:
+              identity: email
+          - name: name
+            data_categories:
+              - user.name
+          - name: identifier
+            data_categories:
+              - user.unique_id
+          - name: created_at
+            data_categories:
+              - system.operations
